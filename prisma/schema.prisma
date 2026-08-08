@@ -1,0 +1,148 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+// -------------------- Enums --------------------
+
+enum UserRole {
+  RIDER
+  DRIVER
+  ADMIN
+}
+
+enum TripStatus {
+  REQUESTED
+  MATCHED
+  ARRIVING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum DriverStatus {
+  OFFLINE
+  ONLINE
+  ON_TRIP
+}
+
+enum VehicleType {
+  ECONOMY
+  STANDARD
+  XL
+}
+
+// -------------------- Models --------------------
+
+model User {
+  id           String   @id @default(uuid())
+  phone        String   @unique
+  email        String?  @unique
+  passwordHash String
+  fullName     String
+  role         UserRole @default(RIDER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  driverProfile Driver?
+  tripsAsRider  Trip[]   @relation("RiderTrips")
+  refreshTokens RefreshToken[]
+
+  @@index([role])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  revoked   Boolean  @default(false)
+
+  @@index([userId])
+}
+
+model Driver {
+  id            String       @id @default(uuid())
+  userId        String       @unique
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  licenseNumber String
+  status        DriverStatus @default(OFFLINE)
+  rating        Float        @default(5.0)
+
+  // Current location as PostGIS geography point (lng, lat). Managed via raw SQL.
+  currentLocation Unsupported("geography(Point, 4326)")?
+  locationUpdatedAt DateTime?
+
+  vehicle Vehicle?
+  trips   Trip[]   @relation("DriverTrips")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+}
+
+model Vehicle {
+  id           String      @id @default(uuid())
+  driverId     String      @unique
+  driver       Driver      @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  type         VehicleType
+  make         String
+  model        String
+  year         Int
+  plateNumber  String      @unique
+  color        String
+}
+
+model Trip {
+  id        String     @id @default(uuid())
+  riderId   String
+  rider     User       @relation("RiderTrips", fields: [riderId], references: [id])
+  driverId  String?
+  driver    Driver?    @relation("DriverTrips", fields: [driverId], references: [id])
+
+  status    TripStatus @default(REQUESTED)
+
+  vehicleType    VehicleType
+  passengerCount Int
+
+  pickupLat   Float
+  pickupLng   Float
+  pickupAddr  String?
+  dropoffLat  Float
+  dropoffLng  Float
+  dropoffAddr String?
+
+  estimatedFare Float?
+  finalFare     Float?
+  distanceMeters Int?
+  durationSeconds Int?
+
+  pickupOtp          String?
+  pickupOtpExpiresAt DateTime?
+
+  requestedAt DateTime  @default(now())
+  matchedAt   DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+  cancelledAt DateTime?
+
+  riderRating  Int?
+  driverRating Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([riderId])
+  @@index([driverId])
+  @@index([vehicleType])
+}
